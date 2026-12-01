@@ -197,7 +197,7 @@ async function stepCatchAll(cf: Cloudflare, d: DomainRow, workerName: string): P
 
 async function stepSupportOnly(cf: Cloudflare, d: DomainRow, workerName: string): Promise<string> {
   if (d.name.toLowerCase() !== 'tvk-karimangalam.com') throw new Error('This OpenInbox instance is restricted to tvk-karimangalam.com.');
-  const rule = await ensureSupportOnlyRouting(cf, d.zone_id, workerName);
+  await ensureSupportOnlyRouting(cf, d.zone_id, workerName);
   return `Only support@tvk-karimangalam.com is routed to the ${workerName} Worker; catch-all remains disabled.`;
 }
 
