@@ -6,7 +6,7 @@ import { useFakeApis } from '../helpers/fake';
 describe('TVK support-only Email Routing', () => {
   it('creates exactly one literal rule for the support address', async () => {
     const fake = useFakeApis();
-    const cf = new Cloudflare('test-cf-token');
+    const cf = new Cloudflare('test-cf-token', 'https://cf.test/client/v4');
 
     const rule = await ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox');
 
@@ -25,7 +25,7 @@ describe('TVK support-only Email Routing', () => {
       matchers: [{ type: 'all' }],
       actions: [{ type: 'drop' }],
     };
-    const cf = new Cloudflare('test-cf-token');
+    const cf = new Cloudflare('test-cf-token', 'https://cf.test/client/v4');
 
     await ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox');
 
@@ -42,7 +42,7 @@ describe('TVK support-only Email Routing', () => {
       matchers: [{ type: 'literal', field: 'from', value: TVK_SUPPORT_ADDRESS }],
       actions: [{ type: 'worker', value: ['openinbox'] }],
     }];
-    const cf = new Cloudflare('test-cf-token');
+    const cf = new Cloudflare('test-cf-token', 'https://cf.test/client/v4');
 
     await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active Email Routing rules/);
     expect(fake.state.rules.zone_example).toHaveLength(1);
@@ -57,7 +57,7 @@ describe('TVK support-only Email Routing', () => {
       matchers: [{ type: 'all' }],
       actions: [{ type: 'drop' }],
     }];
-    const cf = new Cloudflare('test-cf-token');
+    const cf = new Cloudflare('test-cf-token', 'https://cf.test/client/v4');
 
     await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active Email Routing rules/);
     expect(fake.state.rules.zone_example).toHaveLength(1);
@@ -72,7 +72,7 @@ describe('TVK support-only Email Routing', () => {
       matchers: [{ type: 'literal', field: 'to', value: 'someone@example.com' }],
       actions: [{ type: 'drop' }],
     }];
-    const cf = new Cloudflare('test-cf-token');
+    const cf = new Cloudflare('test-cf-token', 'https://cf.test/client/v4');
 
     await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active Email Routing rules/);
     expect(fake.state.rules.zone_example).toHaveLength(1);
