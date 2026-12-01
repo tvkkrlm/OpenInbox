@@ -859,6 +859,7 @@ function DomainStage({ claim, onDone }: { claim: { domainId: number; address: st
     : [
         { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
         { id: 'support', label: 'Route only support@tvk-karimangalam.com to OpenInbox', status: 'pending' },
+        { id: 'app', label: 'Connect mail.tvk-karimangalam.com', status: 'pending' },
         { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
         { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
       ];
