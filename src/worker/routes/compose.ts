@@ -13,20 +13,14 @@ import { r2Store } from '../storage';
 
 export const compose = new Hono<AppBindings>();
 
-// These route-specific guards keep the receive-only policy from affecting inbound mail reads.
-const rejectOutboundInSupportMode = async (c: Context<AppBindings>, next: () => Promise<void>) => {
+function assertOutboundAllowed(c: Context<AppBindings>): void {
   if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'This inbox is receive-only. Sending mail is disabled.');
-  await next();
-};
-compose.use('/drafts', rejectOutboundInSupportMode);
-compose.use('/drafts/*', rejectOutboundInSupportMode);
-compose.use('/messages/*', rejectOutboundInSupportMode);
-compose.use('/uploads', rejectOutboundInSupportMode);
-compose.use('/uploads/*', rejectOutboundInSupportMode);
+}
 
 const MAX_UPLOAD = 20 * 1024 * 1024;
 
 compose.post('/drafts', async (c) => {
+  assertOutboundAllowed(c);
   const user = currentUser(c);
   const input = await body(c, composeSchema);
   await assertMailbox(c.env.DB, user, input.mailboxId, true);
@@ -34,6 +28,7 @@ compose.post('/drafts', async (c) => {
 });
 
 compose.put('/drafts/:id', async (c) => {
+  assertOutboundAllowed(c);
   const user = currentUser(c);
   const input = await body(c, composeSchema);
   await assertMailbox(c.env.DB, user, input.mailboxId, true);
@@ -41,26 +36,31 @@ compose.put('/drafts/:id', async (c) => {
 });
 
 compose.delete('/drafts/:id', async (c) => {
+  assertOutboundAllowed(c);
   await deleteDraft(c.env, currentUser(c), intParam(c, 'id'));
   return c.json({ ok: true });
 });
 
 compose.post('/drafts/:id/send', async (c) => {
+  assertOutboundAllowed(c);
   const { sendAt } = await body(c, sendSchema);
   return c.json(await sendDraft(c.env, currentUser(c), intParam(c, 'id'), sendAt));
 });
 
 compose.post('/messages/:id/retry', async (c) => {
+  assertOutboundAllowed(c);
   return c.json(await retryMessage(c.env, currentUser(c), intParam(c, 'id')));
 });
 
 compose.post('/messages/:id/cancel-schedule', async (c) => {
+  assertOutboundAllowed(c);
   await cancelScheduled(c.env, currentUser(c), intParam(c, 'id'));
   return c.json({ ok: true });
 });
 
 // Raw file body; the name comes in X-Filename (URL-encoded).
 compose.post('/uploads', async (c) => {
+  assertOutboundAllowed(c);
   const user = currentUser(c);
   const settings = await loadSettings(c.env.DB);
   const store = settings.storageMode === 'r2' ? await r2Store(c.env, settings) : null;
@@ -90,6 +90,7 @@ compose.post('/uploads', async (c) => {
 });
 
 compose.delete('/uploads/:id', async (c) => {
+  assertOutboundAllowed(c);
   const user = currentUser(c);
   const u = await first<{ storage_key: string }>(c.env.DB, 'SELECT storage_key FROM uploads WHERE id = ? AND user_id = ?', c.req.param('id'), user.id);
   if (!u) throw notFound();
