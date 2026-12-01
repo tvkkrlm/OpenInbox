@@ -14,7 +14,8 @@ import {
   getRouting,
   listRules,
   routingDnsProblems,
-  setCatchAllToWorker,
+  ensureSupportOnlyRouting,
+  verifySupportOnlyRouting,
 } from '../cloudflare/email-routing';
 import { applyActions, listRecords, planRecords, type CfDnsRecord } from '../cloudflare/dns';
 import { isSpf, spfIncludes, spfLookupCount, unquoteTxt } from '../cloudflare/spf';
@@ -25,7 +26,7 @@ import { newId } from '../lib/ids';
 
 export const DOMAIN_STEPS = [
   { id: 'routing', label: 'Turn on Email Routing' },
-  { id: 'catchall', label: 'Route all mail for the domain to OpenInbox' },
+  { id: 'support', label: 'Route only support@tvk-karimangalam.com to OpenInbox' },
   { id: 'dmarc', label: 'Add a DMARC record' },
   { id: 'verify', label: 'Check that mail can arrive' },
 ] as const;
@@ -147,7 +148,7 @@ export function domainStatePayload(d: DomainRow) {
 // The token permission each step needs, named in the error when Cloudflare refuses it.
 const STEP_PERMISSION: Record<StepId, string> = {
   routing: 'Zone → Zone Settings → Edit',
-  catchall: 'Zone → Email Routing Rules → Edit',
+  support: 'Zone → Email Routing Rules → Edit',
   dmarc: 'Zone → DNS → Edit',
   verify: 'Zone → Zone Settings and Zone → Email Routing Rules',
 };
@@ -175,11 +176,10 @@ async function stepRouting(cf: Cloudflare, d: DomainRow, state: SetupState): Pro
   return foreign.length ? `Enabled; replaced ${foreign.length} old MX record(s).` : 'Enabled.';
 }
 
-async function stepCatchAll(cf: Cloudflare, d: DomainRow, workerName: string): Promise<string> {
-  const rule = await getCatchAll(cf, d.zone_id);
-  if (catchAllTargetsWorker(rule, workerName)) return 'Already routed to OpenInbox.';
-  await setCatchAllToWorker(cf, d.zone_id, workerName);
-  return `All mail for ${d.name} now goes to the ${workerName} Worker.`;
+async function stepSupportOnly(cf: Cloudflare, d: DomainRow, workerName: string): Promise<string> {
+  if (d.name.toLowerCase() !== 'tvk-karimangalam.com') throw new Error('This OpenInbox instance is restricted to tvk-karimangalam.com.');
+  const rule = await ensureSupportOnlyRouting(cf, d.zone_id, workerName);
+  return `Only support@tvk-karimangalam.com is routed to the ${workerName} Worker; catch-all remains disabled.`;
 }
 
 async function stepDmarc(cf: Cloudflare, d: DomainRow): Promise<string> {
@@ -204,12 +204,8 @@ async function stepVerify(cf: Cloudflare, d: DomainRow, workerName: string): Pro
     if (!problems.length) throw new RoutingSettling(`Cloudflare is still finishing Email Routing (status "${routing.status}"). This can take a minute.`);
     throw new Error(`Email Routing status is "${routing.status}". ${problems.join('. ')}`.trim());
   }
-  const rule = await getCatchAll(cf, d.zone_id);
-  if (!catchAllTargetsWorker(rule, workerName)) throw new Error('The catch-all rule does not point at OpenInbox.');
-  const conflicts = conflictingRules(await listRules(cf, d.zone_id), workerName);
-  return conflicts.length
-    ? `Ready. Note: ${conflicts.map((c) => c.address).join(', ')} have their own routing rules and bypass OpenInbox.`
-    : 'Ready to receive mail.';
+  await verifySupportOnlyRouting(cf, d.zone_id, workerName);
+  return 'Ready: support@tvk-karimangalam.com is the only active address rule; unknown recipients are not routed to OpenInbox.';
 }
 
 export async function runDomainStep(env: Env, settings: AppSettings, domainId: number, stepId?: StepId) {
@@ -222,7 +218,7 @@ export async function runDomainStep(env: Env, settings: AppSettings, domainId: n
   try {
     let message: string;
     if (step === 'routing') message = await stepRouting(cf, d, state);
-    else if (step === 'catchall') message = await stepCatchAll(cf, d, workerName);
+    else if (step === 'support') message = await stepSupportOnly(cf, d, workerName);
     else if (step === 'dmarc') message = await stepDmarc(cf, d);
     else message = await stepVerify(cf, d, workerName);
     state.steps[step] = { status: 'done', message, at: Date.now() };
@@ -298,14 +294,20 @@ export async function checkDomainHealth(env: Env, settings: AppSettings, domainI
       status: routingOk ? 'ok' : 'error',
       detail: routingOk ? 'Enabled and ready.' : `Status: ${routing.enabled ? routing.status : 'disabled'}.`,
     });
-    const rule = await getCatchAll(cf, d.zone_id);
-    const toUs = catchAllTargetsWorker(rule, workerName);
+    const catchAll = await getCatchAll(cf, d.zone_id);
+    const catchAllOff = !catchAll?.enabled;
     items.push({
       key: 'catchall',
-      label: 'Catch-all rule',
-      status: toUs ? 'ok' : 'error',
-      detail: toUs ? `Routes to the ${workerName} Worker.` : 'Does not route to OpenInbox.',
+      label: 'Catch-all disabled',
+      status: catchAllOff ? 'ok' : 'error',
+      detail: catchAllOff ? 'Unknown recipients are not routed to OpenInbox.' : 'Catch-all is enabled; disable it to keep the inbox support-only.',
     });
+    try {
+      await verifySupportOnlyRouting(cf, d.zone_id, workerName);
+      items.push({ key: 'support-address', label: 'Support address rule', status: 'ok', detail: 'Only support@tvk-karimangalam.com routes to this OpenInbox Worker.' });
+    } catch (e) {
+      items.push({ key: 'support-address', label: 'Support address rule', status: 'error', detail: e instanceof Error ? e.message : String(e) });
+    }
   } catch (e) {
     items.push({ key: 'routing', label: 'Email Routing', status: 'error', detail: e instanceof Error ? e.message : String(e) });
   }
