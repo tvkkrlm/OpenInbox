@@ -277,7 +277,7 @@ export async function runDomainStep(env: Env, settings: AppSettings, domainId: n
     if (e instanceof HttpError && e.code === 'mx_conflict') throw e;
   }
   d = await getDomain(env.DB, domainId);
-  return { domain: d, ...domainStatePayload(d) };
+  return { domain: d, ...domainStatePayload(d, supportOnly) };
 }
 
 export async function resetDomainSteps(db: D1Database, domainId: number, replaceMx?: boolean): Promise<void> {
