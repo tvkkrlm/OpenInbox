@@ -856,13 +856,20 @@ function DomainStage({ claim, onDone }: { claim: { domainId: number; address: st
 
   const shown: DomainSetupStep[] = steps.length
     ? steps
-    : [
-        { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
-        { id: 'support', label: 'Route only support@tvk-karimangalam.com to OpenInbox', status: 'pending' },
-        { id: 'app', label: 'Connect mail.tvk-karimangalam.com', status: 'pending' },
-        { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
-        { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
-      ];
+    : claim.address.toLowerCase() === 'support@tvk-karimangalam.com'
+      ? [
+          { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
+          { id: 'support', label: 'Route only support@tvk-karimangalam.com to OpenInbox', status: 'pending' },
+          { id: 'app', label: 'Connect mail.tvk-karimangalam.com', status: 'pending' },
+          { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
+          { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
+        ]
+      : [
+          { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
+          { id: 'catchall', label: 'Route all mail for the domain to OpenInbox', status: 'pending' },
+          { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
+          { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
+        ];
   const firstPending = shown.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
 
   return (
