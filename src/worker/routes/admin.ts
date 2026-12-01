@@ -271,7 +271,7 @@ admin.post('/domains/:id/repair', async (c) => {
   const maxSteps = c.env.SUPPORT_ONLY_MODE === 'true' ? 5 : 4;
   for (let i = 0; i < maxSteps && !r.done && !r.steps.some((s) => s.status === 'error'); i++) r = await runDomainStep(c.env, settings, id);
   const providers = await all<{ provider_id: number }>(c.env.DB, 'SELECT provider_id FROM provider_domains WHERE domain_id = ?', id);
-  for (const p of providers) await setupSendingDomain(c.env, settings, p.provider_id, id).catch(() => undefined);
+  if (c.env.SUPPORT_ONLY_MODE !== 'true') for (const p of providers) await setupSendingDomain(c.env, settings, p.provider_id, id).catch(() => undefined);
   const health = await checkDomainHealth(c.env, settings, id).catch(() => null);
   return c.json({ steps: r.steps, done: r.done, health });
 });
@@ -386,18 +386,24 @@ admin.post('/providers', async (c) => {
 });
 
 admin.patch('/providers/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   await updateProvider(c.env, intParam(c, 'id'), await body(c, providerPatchSchema));
   return c.json({ ok: true });
 });
 
-admin.post('/providers/:id/test', async (c) => c.json(await testProvider(c.env, intParam(c, 'id'))));
+admin.post('/providers/:id/test', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
+  return c.json(await testProvider(c.env, intParam(c, 'id')));
+});
 
 admin.post('/providers/:id/webhook', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   const ok = await registerWebhook(c.env, await settingsOf(c), intParam(c, 'id'));
   return c.json({ ok });
 });
 
 admin.post('/providers/:id/webhook-secret', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   const { secret } = (await c.req.json()) as { secret?: string };
   if (!secret || secret.length < 10) throw badRequest('Paste the signing secret from the provider dashboard.');
   await run(c.env.DB, "UPDATE providers SET webhook_secret = ?, webhook_id = COALESCE(webhook_id, 'manual') WHERE id = ?", await encrypt(c.env, secret.trim()), intParam(c, 'id'));
@@ -405,16 +411,19 @@ admin.post('/providers/:id/webhook-secret', async (c) => {
 });
 
 admin.delete('/providers/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   await deleteProvider(c.env, intParam(c, 'id'));
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'provider.removed', target: c.req.param('id'), ip: clientIp(c) });
   return c.json({ ok: true });
 });
 
 admin.post('/providers/:id/domains/:domainId', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   return c.json(await setupSendingDomain(c.env, await settingsOf(c), intParam(c, 'id'), intParam(c, 'domainId')));
 });
 
 admin.post('/providers/:id/domains/:domainId/check', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   return c.json(await checkSendingDomain(c.env, intParam(c, 'id'), intParam(c, 'domainId')));
 });
 
@@ -656,7 +665,10 @@ admin.get('/failures', async (c) => {
   return c.json(rows.map((r) => ({ id: r.id, threadId: r.thread_id, mailbox: r.address, kind: r.status, subject: r.subject, from: r.from_addr, to: parseJson(r.to_addrs, []), error: r.error, attempts: r.attempts, retryAt: r.send_at, at: r.created_at })));
 });
 
-admin.post('/failures/:id/retry', async (c) => c.json(await retryMessage(c.env, null, intParam(c, 'id'))));
+admin.post('/failures/:id/retry', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Retrying sends is disabled in this receive-only inbox.');
+  return c.json(await retryMessage(c.env, null, intParam(c, 'id')));
+});
 
 admin.get('/suppressions', async (c) => c.json(await listSuppressions(c.env.DB)));
 admin.delete('/suppressions/:address', async (c) => {
@@ -689,6 +701,7 @@ admin.delete('/blocked/:id', async (c) => {
 admin.get('/forwarding', async (c) => c.json(await forwardDestinations(c.env, await settingsOf(c), 'always')));
 
 admin.post('/forwarding', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'forwarding_disabled', 'Forwarding destinations are disabled. Only the support inbox is allowed.');
   const settings = await settingsOf(c);
   const cf = await requireCf(c.env, settings);
   const { email } = await body(c, destinationSchema);
