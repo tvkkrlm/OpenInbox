@@ -232,6 +232,7 @@ admin.post('/domains', async (c) => {
   requireWorker(settings);
   const input = await body(c, addDomainSchema);
   const zone = await cf.get<{ id: string; name: string }>(`/zones/${input.zoneId}`);
+  if (zone.name.toLowerCase() !== 'tvk-karimangalam.com') throw new HttpError(400, 'support_domain_only', 'Only tvk-karimangalam.com can be connected to this OpenInbox instance.');
   const inspection = await inspectZone(cf, input.zoneId, settings.cfWorkerName);
   if (inspection.mxState === 'other' && !input.replaceMx) {
     throw new HttpError(409, 'mx_conflict', `${zone.name} already receives mail elsewhere. Confirm that OpenInbox should take over its mail.`, { mx: inspection.mx });
@@ -351,7 +352,8 @@ admin.delete('/domains/:id', async (c) => {
 
 admin.get('/providers', async (c) => c.json(await listProviders(c.env)));
 
-admin.post('/providers', async (c) => {
+admin.post('/providers', async () => {
+  throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled. This OpenInbox instance is receive-only.');
   const settings = await settingsOf(c);
   const input = await body(c, providerSchema);
   const r = await connectProvider(c.env, settings, input);
