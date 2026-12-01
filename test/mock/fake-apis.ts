@@ -284,7 +284,15 @@ function cloudflare(state: FakeState, req: Request, url: URL, path: string, body
     }
     return ok(state.catchAll[r[1]] ?? { id: 'catch_all', name: 'Catch-all', enabled: false, matchers: [{ type: 'all' }], actions: [{ type: 'drop' }] });
   }
-  if ((r = /^\/zones\/([^/]+)\/email\/routing\/rules$/.exec(path))) return page(state.rules[r[1]] ?? [], url);
+  if ((r = /^\/zones\/([^/]+)\/email\/routing\/rules$/.exec(path))) {
+    const list = (state.rules[r[1]] ??= []);
+    if (m === 'POST') {
+      const rule = { id: id(state, 'rule'), ...body } as FakeRule;
+      list.push(rule);
+      return ok(rule);
+    }
+    return page(list, url);
+  }
   if ((r = /^\/zones\/([^/]+)\/email\/routing\/rules\/([^/]+)$/.exec(path)) && m === 'PUT') {
     const list = state.rules[r[1]] ?? [];
     const i = list.findIndex((x) => x.id === r![2]);
