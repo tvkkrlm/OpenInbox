@@ -97,6 +97,55 @@ export function conflictingRules(rules: RoutingRule[], worker: string): { id?: s
     }));
 }
 
+// TVK Karimangalam: only this exact address may be delivered to OpenInbox.
+export const TVK_SUPPORT_ADDRESS = 'support@tvk-karimangalam.com';
+
+export async function ensureSupportOnlyRouting(cf: Cloudflare, zoneId: string, worker: string): Promise<RoutingRule> {
+  // An enabled catch-all would accept every unknown address. Disable it so unmatched recipients
+  // are rejected by Email Routing rather than delivered to this Worker.
+  const catchAll = await getCatchAll(cf, zoneId);
+  if (catchAll?.enabled) await disableCatchAll(cf, zoneId);
+
+  const rules = await listRules(cf, zoneId);
+  const activeLiteral = rules.filter((r) => r.enabled && r.matchers.some((m) => m.type === 'literal'));
+  const unexpected = activeLiteral.filter((r) => r.matchers.find((m) => m.type === 'literal')?.value?.toLowerCase() !== TVK_SUPPORT_ADDRESS);
+  if (unexpected.length) {
+    const addresses = unexpected.map((r) => r.matchers.find((m) => m.type === 'literal')?.value ?? '(unknown)').join(', ');
+    throw new Error(`Other active email addresses already have routing rules (${addresses}). Remove or review those rules before enabling the support-only inbox.`);
+  }
+
+  const matches = activeLiteral.filter((r) => r.matchers.some((m) => m.type === 'literal' && m.value?.toLowerCase() === TVK_SUPPORT_ADDRESS));
+  if (matches.length > 1) throw new Error('More than one active rule exists for the support address. Resolve the duplicate rules first.');
+  const existing = matches[0];
+  if (existing) {
+    if (!existing.actions.some((a) => a.type === 'worker' && a.value?.includes(worker))) {
+      throw new Error('The support address is already routed somewhere other than this OpenInbox Worker. Review the existing rule before continuing.');
+    }
+    return existing;
+  }
+
+  return cf.request<RoutingRule>('POST', `/zones/${zoneId}/email/routing/rules`, {
+    name: 'TVK Support Inbox',
+    enabled: true,
+    matchers: [{ type: 'literal', field: 'to', value: TVK_SUPPORT_ADDRESS }],
+    actions: [{ type: 'worker', value: [worker] }],
+    source: 'api',
+  });
+}
+
+export async function verifySupportOnlyRouting(cf: Cloudflare, zoneId: string, worker: string): Promise<void> {
+  const catchAll = await getCatchAll(cf, zoneId);
+  if (catchAll?.enabled) throw new Error('Catch-all is enabled. Unknown addresses would not be rejected.');
+  const rules = await listRules(cf, zoneId);
+  const activeLiteral = rules.filter((r) => r.enabled && r.matchers.some((m) => m.type === 'literal'));
+  if (activeLiteral.length !== 1) throw new Error(`Expected exactly one active address rule; found ${activeLiteral.length}.`);
+  const rule = activeLiteral[0];
+  const address = rule.matchers.find((m) => m.type === 'literal')?.value?.toLowerCase();
+  if (address !== TVK_SUPPORT_ADDRESS || !rule.actions.some((a) => a.type === 'worker' && a.value?.includes(worker))) {
+    throw new Error('The only active address rule must route support@tvk-karimangalam.com to this OpenInbox Worker.');
+  }
+}
+
 export async function disableRule(cf: Cloudflare, zoneId: string, rule: RoutingRule): Promise<void> {
   const id = rule.id ?? rule.tag;
   await cf.request('PUT', `/zones/${zoneId}/email/routing/rules/${id}`, { ...rule, enabled: false });
