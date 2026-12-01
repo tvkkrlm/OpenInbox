@@ -107,14 +107,13 @@ export async function ensureSupportOnlyRouting(cf: Cloudflare, zoneId: string, w
   if (catchAll?.enabled) await disableCatchAll(cf, zoneId);
 
   const rules = await listRules(cf, zoneId);
-  const activeLiteral = rules.filter((r) => r.enabled && r.matchers.some((m) => m.type === 'literal'));
-  const unexpected = activeLiteral.filter((r) => r.matchers.find((m) => m.type === 'literal')?.value?.toLowerCase() !== TVK_SUPPORT_ADDRESS);
+  const activeRules = rules.filter((r) => r.enabled);
+  const matches = activeRules.filter((r) => r.matchers.length === 1 && r.matchers[0].type === 'literal' && r.matchers[0].value?.toLowerCase() === TVK_SUPPORT_ADDRESS);
+  const unexpected = activeRules.filter((r) => !matches.includes(r));
   if (unexpected.length) {
-    const addresses = unexpected.map((r) => r.matchers.find((m) => m.type === 'literal')?.value ?? '(unknown)').join(', ');
-    throw new Error(`Other active email addresses already have routing rules (${addresses}). Remove or review those rules before enabling the support-only inbox.`);
+    const details = unexpected.map((r) => r.matchers.map((m) => m.value ?? m.type).join(', ') || '(unknown)').join('; ');
+    throw new Error(`Other active Email Routing rules exist (${details}). Review them before enabling the support-only inbox.`);
   }
-
-  const matches = activeLiteral.filter((r) => r.matchers.some((m) => m.type === 'literal' && m.value?.toLowerCase() === TVK_SUPPORT_ADDRESS));
   if (matches.length > 1) throw new Error('More than one active rule exists for the support address. Resolve the duplicate rules first.');
   const existing = matches[0];
   if (existing) {
@@ -137,10 +136,10 @@ export async function verifySupportOnlyRouting(cf: Cloudflare, zoneId: string, w
   const catchAll = await getCatchAll(cf, zoneId);
   if (catchAll?.enabled) throw new Error('Catch-all is enabled. Unknown addresses would not be rejected.');
   const rules = await listRules(cf, zoneId);
-  const activeLiteral = rules.filter((r) => r.enabled && r.matchers.some((m) => m.type === 'literal'));
-  if (activeLiteral.length !== 1) throw new Error(`Expected exactly one active address rule; found ${activeLiteral.length}.`);
-  const rule = activeLiteral[0];
-  const address = rule.matchers.find((m) => m.type === 'literal')?.value?.toLowerCase();
+  const activeRules = rules.filter((r) => r.enabled);
+  if (activeRules.length !== 1) throw new Error(`Expected exactly one active Email Routing rule; found ${activeRules.length}.`);
+  const rule = activeRules[0];
+  const address = rule.matchers.length === 1 && rule.matchers[0].type === 'literal' ? rule.matchers[0].value?.toLowerCase() : undefined;
   if (address !== TVK_SUPPORT_ADDRESS || rule.actions.length !== 1 || rule.actions[0].type !== 'worker' || !rule.actions[0].value?.includes(worker)) {
     throw new Error('The only active address rule must route support@tvk-karimangalam.com to this OpenInbox Worker.');
   }
