@@ -277,6 +277,7 @@ admin.post('/domains/:id/repair', async (c) => {
 });
 
 admin.patch('/domains/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'protected_domain', 'The support-only domain configuration cannot be changed here.');
   const id = intParam(c, 'id');
   const d = await getDomain(c.env.DB, id);
   const input = await body(c, domainPatchSchema);
@@ -342,6 +343,7 @@ admin.delete('/domains/:id/logo', async (c) => {
 });
 
 admin.post('/domains/:id/disable-rule', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'protected_support_route', 'The only support-address routing rule cannot be disabled.');
   const settings = await settingsOf(c);
   const cf = await requireCf(c.env, settings);
   const d = await getDomain(c.env.DB, intParam(c, 'id'));
@@ -727,6 +729,7 @@ admin.post('/forwarding', async (c) => {
 });
 
 admin.delete('/forwarding/:address', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'forwarding_disabled', 'Forwarding destinations are not managed by this support-only inbox.');
   const settings = await settingsOf(c);
   const address = decodeURIComponent(c.req.param('address')).toLowerCase();
   const row = await first<{ cf_id: string | null }>(c.env.DB, 'SELECT cf_id FROM forward_destinations WHERE address = ?', address);
