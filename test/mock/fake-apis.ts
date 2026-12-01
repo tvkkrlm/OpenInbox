@@ -58,10 +58,12 @@ export function createFakeState(): FakeState {
     scripts: { openinbox: { d1: 'db_test' } },
     zones: [
       { id: 'zone_example', name: 'example.com', status: 'active' },
+      { id: 'zone_tvk', name: 'tvk-karimangalam.com', status: 'active' },
       { id: 'zone_gmail', name: 'workspace.dev', status: 'active' },
     ],
     dns: {
       zone_example: [{ id: 'r1', type: 'A', name: 'example.com', content: '192.0.2.1' }],
+      zone_tvk: [],
       zone_gmail: [
         { id: 'r2', type: 'MX', name: 'workspace.dev', content: 'aspmx.l.google.com', priority: 1 },
         { id: 'r3', type: 'TXT', name: 'workspace.dev', content: '"v=spf1 include:_spf.google.com ~all"' },
