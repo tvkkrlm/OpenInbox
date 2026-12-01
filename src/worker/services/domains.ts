@@ -35,6 +35,7 @@ export const DOMAIN_STEPS = [
 export const SUPPORT_ONLY_DOMAIN_STEPS = [
   { id: 'routing', label: 'Turn on Email Routing' },
   { id: 'support', label: 'Route only support@tvk-karimangalam.com to OpenInbox' },
+  { id: 'app', label: 'Connect mail.tvk-karimangalam.com' },
   { id: 'dmarc', label: 'Add a DMARC record' },
   { id: 'verify', label: 'Check that mail can arrive' },
 ] as const;
@@ -159,6 +160,7 @@ const STEP_PERMISSION: Record<StepId, string> = {
   routing: 'Zone → Zone Settings → Edit',
   catchall: 'Zone → Email Routing Rules → Edit',
   support: 'Zone → Email Routing Rules → Edit',
+  app: 'Account → Workers Scripts → Edit and Workers Routes → Edit',
   dmarc: 'Zone → DNS → Edit',
   verify: 'Zone → Zone Settings and Zone → Email Routing Rules',
 };
@@ -197,6 +199,13 @@ async function stepSupportOnly(cf: Cloudflare, d: DomainRow, workerName: string)
   if (d.name.toLowerCase() !== 'tvk-karimangalam.com') throw new Error('This OpenInbox instance is restricted to tvk-karimangalam.com.');
   const rule = await ensureSupportOnlyRouting(cf, d.zone_id, workerName);
   return `Only support@tvk-karimangalam.com is routed to the ${workerName} Worker; catch-all remains disabled.`;
+}
+
+async function stepSupportAppDomain(env: Env, settings: AppSettings, d: DomainRow): Promise<string> {
+  const hostname = `mail.${d.name}`;
+  if (d.app_hostname?.toLowerCase() === hostname) return `Already connected: https://${hostname}.`;
+  await attachAppDomain(env, settings, d.id, 'mail');
+  return `Connected https://${hostname} to the OpenInbox Worker.`;
 }
 
 async function stepDmarc(cf: Cloudflare, d: DomainRow): Promise<string> {
@@ -253,6 +262,7 @@ export async function runDomainStep(env: Env, settings: AppSettings, domainId: n
     let message: string;
     if (step === 'routing') message = await stepRouting(cf, d, state);
     else if (step === 'support') message = await stepSupportOnly(cf, d, workerName);
+    else if (step === 'app') message = await stepSupportAppDomain(env, settings, d);
     else if (step === 'catchall') message = await stepCatchAll(cf, d, workerName);
     else if (step === 'dmarc') message = await stepDmarc(cf, d);
     else message = supportOnly ? await stepVerifySupportOnly(cf, d, workerName) : await stepVerify(cf, d, workerName);
