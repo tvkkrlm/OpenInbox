@@ -13,12 +13,16 @@ import { r2Store } from '../storage';
 
 export const compose = new Hono<AppBindings>();
 
-// This deployment is intentionally receive-only. Block drafts, uploads, send, schedule and retry
-// at the API boundary, even if a client attempts to call the endpoints directly.
-compose.use('*', async (c, next) => {
+// These route-specific guards keep the receive-only policy from affecting inbound mail reads.
+const rejectOutboundInSupportMode = async (c: Parameters<Parameters<typeof compose.use>[1]>[0], next: () => Promise<void>) => {
   if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'This inbox is receive-only. Sending mail is disabled.');
   await next();
-});
+};
+compose.use('/drafts', rejectOutboundInSupportMode);
+compose.use('/drafts/*', rejectOutboundInSupportMode);
+compose.use('/messages/*', rejectOutboundInSupportMode);
+compose.use('/uploads', rejectOutboundInSupportMode);
+compose.use('/uploads/*', rejectOutboundInSupportMode);
 
 const MAX_UPLOAD = 20 * 1024 * 1024;
 
