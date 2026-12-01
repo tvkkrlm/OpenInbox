@@ -33,6 +33,21 @@ describe('TVK support-only Email Routing', () => {
     await verifySupportOnlyRouting(cf, 'zone_example', 'openinbox');
   });
 
+  it('refuses active wildcard rules that could receive other addresses', async () => {
+    const fake = useFakeApis();
+    fake.state.rules.zone_example = [{
+      id: 'wildcard-rule',
+      name: 'Catch everything',
+      enabled: true,
+      matchers: [{ type: 'all' }],
+      actions: [{ type: 'drop' }],
+    }];
+    const cf = new Cloudflare('test-cf-token');
+
+    await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active Email Routing rules/);
+    expect(fake.state.rules.zone_example).toHaveLength(1);
+  });
+
   it('refuses to take over another active address rule', async () => {
     const fake = useFakeApis();
     fake.state.rules.zone_example = [{
