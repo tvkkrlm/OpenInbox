@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -22,7 +23,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      # This focused suite uses fetch fakes only; run it in Node without starting the memory-heavy workerd runtime.
+      # Focused support-only routing contract tests use fetch fakes and do not need workerd or D1.
       - run: npx vitest run --config vitest.support.config.ts
       - run: npm run build
 
