@@ -108,6 +108,7 @@ admin.get('/updates', async (c) => c.json(await checkForUpdate(c.env, c.req.quer
 admin.get('/users', async (c) => c.json(await listUsers(c.env.DB)));
 
 admin.post('/users', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'single_owner_only', 'Additional users are disabled in this support-only inbox.');
   const input = await body(c, createUserSchema);
   return c.json(await createUser(c.env, currentUser(c), input, clientIp(c)));
 });
@@ -137,6 +138,7 @@ admin.delete('/users/:id', async (c) => {
 admin.get('/mailboxes', async (c) => c.json(await listMailboxesAdmin(c.env.DB)));
 
 admin.post('/mailboxes', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'single_mailbox_only', 'Only support@tvk-karimangalam.com is allowed.');
   const input = await body(c, createMailboxSchema);
   const id = await createMailbox(c.env.DB, input);
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'mailbox.created', target: String(id), details: { localPart: input.localPart }, ip: clientIp(c) });
@@ -150,13 +152,16 @@ admin.get('/mailboxes/:id', async (c) => {
 
 admin.patch('/mailboxes/:id', async (c) => {
   const id = intParam(c, 'id');
-  await updateMailbox(c.env.DB, id, await body(c, updateMailboxSchema));
+  const input = await body(c, updateMailboxSchema);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && (input.forwardTo?.length || input.autoReply?.enabled)) throw new HttpError(403, 'outbound_disabled', 'Forwarding and automatic replies are disabled. This inbox is receive-only.');
+  await updateMailbox(c.env.DB, id, input);
   return c.json({ ok: true });
 });
 
 admin.delete('/mailboxes/:id', async (c) => {
   const id = intParam(c, 'id');
   const m = await getMailbox(c.env.DB, id);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && m.address.toLowerCase() === 'support@tvk-karimangalam.com') throw new HttpError(403, 'protected_mailbox', 'The primary support mailbox cannot be deleted.');
   if (c.req.query('confirm') !== m.address) throw badRequest(`Type the address (${m.address}) to confirm deleting the mailbox and all its mail.`);
   const raws = await deleteMailbox(c.env.DB, id);
   await deleteBlobs(c.env, await settingsOf(c), [...raws.d1.map((k) => ({ raw_key: k, raw_store: 'd1' as const })), ...raws.r2.map((k) => ({ raw_key: k, raw_store: 'r2' as const }))]);
@@ -165,6 +170,7 @@ admin.delete('/mailboxes/:id', async (c) => {
 });
 
 admin.post('/mailboxes/:id/aliases', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'aliases_disabled', 'Aliases are disabled. Only support@tvk-karimangalam.com is allowed.');
   const { localPart, domainId } = await body(c, aliasSchema);
   const address = await addAlias(c.env.DB, intParam(c, 'id'), localPart, domainId);
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'alias.created', target: address, ip: clientIp(c) });
@@ -172,11 +178,13 @@ admin.post('/mailboxes/:id/aliases', async (c) => {
 });
 
 admin.delete('/mailboxes/:id/aliases/:aliasId', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'aliases_disabled', 'Alias management is disabled.');
   await removeAlias(c.env.DB, intParam(c, 'id'), intParam(c, 'aliasId'));
   return c.json({ ok: true });
 });
 
 admin.put('/mailboxes/:id/members', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'single_owner_only', 'The support mailbox is restricted to its owner account.');
   const id = intParam(c, 'id');
   const { members } = await body(c, membersSchema);
   await setMembers(c.env.DB, id, members);
@@ -206,7 +214,7 @@ admin.get('/domains', async (c) => {
       addresses: counts.find((x) => x.domain_id === d.id)?.n ?? 0,
       health: d.health_checked_at ? parseJson(d.health, null) : null,
       healthCheckedAt: d.health_checked_at,
-      setup: domainStatePayload(d as never),
+      setup: domainStatePayload(d as never, c.env.SUPPORT_ONLY_MODE === 'true'),
       createdAt: d.created_at,
     })),
   );
@@ -232,6 +240,7 @@ admin.post('/domains', async (c) => {
   requireWorker(settings);
   const input = await body(c, addDomainSchema);
   const zone = await cf.get<{ id: string; name: string }>(`/zones/${input.zoneId}`);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && zone.name.toLowerCase() !== 'tvk-karimangalam.com') throw new HttpError(400, 'support_domain_only', 'Only tvk-karimangalam.com can be connected to this OpenInbox instance.');
   const inspection = await inspectZone(cf, input.zoneId, settings.cfWorkerName);
   if (inspection.mxState === 'other' && !input.replaceMx) {
     throw new HttpError(409, 'mx_conflict', `${zone.name} already receives mail elsewhere. Confirm that OpenInbox should take over its mail.`, { mx: inspection.mx });
@@ -259,17 +268,20 @@ admin.post('/domains/:id/repair', async (c) => {
   const id = intParam(c, 'id');
   await resetDomainSteps(c.env.DB, id);
   let r = await runDomainStep(c.env, settings, id);
-  for (let i = 0; i < 4 && !r.done && !r.steps.some((s) => s.status === 'error'); i++) r = await runDomainStep(c.env, settings, id);
+  const maxSteps = c.env.SUPPORT_ONLY_MODE === 'true' ? 5 : 4;
+  for (let i = 0; i < maxSteps && !r.done && !r.steps.some((s) => s.status === 'error'); i++) r = await runDomainStep(c.env, settings, id);
   const providers = await all<{ provider_id: number }>(c.env.DB, 'SELECT provider_id FROM provider_domains WHERE domain_id = ?', id);
-  for (const p of providers) await setupSendingDomain(c.env, settings, p.provider_id, id).catch(() => undefined);
+  if (c.env.SUPPORT_ONLY_MODE !== 'true') for (const p of providers) await setupSendingDomain(c.env, settings, p.provider_id, id).catch(() => undefined);
   const health = await checkDomainHealth(c.env, settings, id).catch(() => null);
   return c.json({ steps: r.steps, done: r.done, health });
 });
 
 admin.patch('/domains/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'protected_domain', 'The support-only domain configuration cannot be changed here.');
   const id = intParam(c, 'id');
   const d = await getDomain(c.env.DB, id);
   const input = await body(c, domainPatchSchema);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && input.catchAllMailboxId) throw new HttpError(403, 'catchall_disabled', 'Catch-all mailbox routing is disabled.');
   if (input.catchAllMailboxId) {
     const m = await getMailbox(c.env.DB, input.catchAllMailboxId);
     if (m.domain_id !== id) {
@@ -289,6 +301,7 @@ admin.patch('/domains/:id', async (c) => {
 
 admin.post('/domains/:id/app-domain', async (c) => {
   const { subdomain } = await body(c, appDomainSchema);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && subdomain.toLowerCase() !== 'mail') throw new HttpError(400, 'support_hostname_only', 'Only mail.tvk-karimangalam.com is allowed.');
   const hostname = await attachAppDomain(c.env, await settingsOf(c), intParam(c, 'id'), subdomain);
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'domain.app_domain', target: hostname, ip: clientIp(c) });
   return c.json({ hostname, url: `https://${hostname}` });
@@ -330,6 +343,7 @@ admin.delete('/domains/:id/logo', async (c) => {
 });
 
 admin.post('/domains/:id/disable-rule', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'protected_support_route', 'The only support-address routing rule cannot be disabled.');
   const settings = await settingsOf(c);
   const cf = await requireCf(c.env, settings);
   const d = await getDomain(c.env.DB, intParam(c, 'id'));
@@ -341,6 +355,7 @@ admin.post('/domains/:id/disable-rule', async (c) => {
 });
 
 admin.delete('/domains/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'protected_domain', 'The support domain cannot be removed from this inbox.');
   const d = await getDomain(c.env.DB, intParam(c, 'id'));
   await deleteDomain(c.env, await settingsOf(c), d.id);
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'domain.removed', target: d.name, ip: clientIp(c) });
@@ -352,6 +367,7 @@ admin.delete('/domains/:id', async (c) => {
 admin.get('/providers', async (c) => c.json(await listProviders(c.env)));
 
 admin.post('/providers', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled. This OpenInbox instance is receive-only.');
   const settings = await settingsOf(c);
   const input = await body(c, providerSchema);
   const r = await connectProvider(c.env, settings, input);
@@ -372,18 +388,24 @@ admin.post('/providers', async (c) => {
 });
 
 admin.patch('/providers/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   await updateProvider(c.env, intParam(c, 'id'), await body(c, providerPatchSchema));
   return c.json({ ok: true });
 });
 
-admin.post('/providers/:id/test', async (c) => c.json(await testProvider(c.env, intParam(c, 'id'))));
+admin.post('/providers/:id/test', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
+  return c.json(await testProvider(c.env, intParam(c, 'id')));
+});
 
 admin.post('/providers/:id/webhook', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   const ok = await registerWebhook(c.env, await settingsOf(c), intParam(c, 'id'));
   return c.json({ ok });
 });
 
 admin.post('/providers/:id/webhook-secret', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   const { secret } = (await c.req.json()) as { secret?: string };
   if (!secret || secret.length < 10) throw badRequest('Paste the signing secret from the provider dashboard.');
   await run(c.env.DB, "UPDATE providers SET webhook_secret = ?, webhook_id = COALESCE(webhook_id, 'manual') WHERE id = ?", await encrypt(c.env, secret.trim()), intParam(c, 'id'));
@@ -391,16 +413,19 @@ admin.post('/providers/:id/webhook-secret', async (c) => {
 });
 
 admin.delete('/providers/:id', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   await deleteProvider(c.env, intParam(c, 'id'));
   await audit(c.env.DB, { userId: currentUser(c).id, action: 'provider.removed', target: c.req.param('id'), ip: clientIp(c) });
   return c.json({ ok: true });
 });
 
 admin.post('/providers/:id/domains/:domainId', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   return c.json(await setupSendingDomain(c.env, await settingsOf(c), intParam(c, 'id'), intParam(c, 'domainId')));
 });
 
 admin.post('/providers/:id/domains/:domainId/check', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Sending providers are disabled in this receive-only inbox.');
   return c.json(await checkSendingDomain(c.env, intParam(c, 'id'), intParam(c, 'domainId')));
 });
 
@@ -642,7 +667,10 @@ admin.get('/failures', async (c) => {
   return c.json(rows.map((r) => ({ id: r.id, threadId: r.thread_id, mailbox: r.address, kind: r.status, subject: r.subject, from: r.from_addr, to: parseJson(r.to_addrs, []), error: r.error, attempts: r.attempts, retryAt: r.send_at, at: r.created_at })));
 });
 
-admin.post('/failures/:id/retry', async (c) => c.json(await retryMessage(c.env, null, intParam(c, 'id'))));
+admin.post('/failures/:id/retry', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'Retrying sends is disabled in this receive-only inbox.');
+  return c.json(await retryMessage(c.env, null, intParam(c, 'id')));
+});
 
 admin.get('/suppressions', async (c) => c.json(await listSuppressions(c.env.DB)));
 admin.delete('/suppressions/:address', async (c) => {
@@ -675,6 +703,7 @@ admin.delete('/blocked/:id', async (c) => {
 admin.get('/forwarding', async (c) => c.json(await forwardDestinations(c.env, await settingsOf(c), 'always')));
 
 admin.post('/forwarding', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'forwarding_disabled', 'Forwarding destinations are disabled. Only the support inbox is allowed.');
   const settings = await settingsOf(c);
   const cf = await requireCf(c.env, settings);
   const { email } = await body(c, destinationSchema);
@@ -700,6 +729,7 @@ admin.post('/forwarding', async (c) => {
 });
 
 admin.delete('/forwarding/:address', async (c) => {
+  if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'forwarding_disabled', 'Forwarding destinations are not managed by this support-only inbox.');
   const settings = await settingsOf(c);
   const address = decodeURIComponent(c.req.param('address')).toLowerCase();
   const row = await first<{ cf_id: string | null }>(c.env.DB, 'SELECT cf_id FROM forward_destinations WHERE address = ?', address);

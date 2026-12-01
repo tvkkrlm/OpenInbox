@@ -28,6 +28,10 @@ export default defineConfig(async () => {
       }),
     ],
     test: {
+      // Cloudflare's workerd runtime is memory-intensive; run one test file at a time in CI.
+      fileParallelism: false,
+      maxWorkers: 1,
+      minWorkers: 1,
       include: ['test/unit/**/*.test.ts', 'test/integration/**/*.test.ts'],
       setupFiles: ['./test/helpers/setup.ts'],
       testTimeout: 30_000,

@@ -58,10 +58,12 @@ export function createFakeState(): FakeState {
     scripts: { openinbox: { d1: 'db_test' } },
     zones: [
       { id: 'zone_example', name: 'example.com', status: 'active' },
+      { id: 'zone_tvk', name: 'tvk-karimangalam.com', status: 'active' },
       { id: 'zone_gmail', name: 'workspace.dev', status: 'active' },
     ],
     dns: {
       zone_example: [{ id: 'r1', type: 'A', name: 'example.com', content: '192.0.2.1' }],
+      zone_tvk: [],
       zone_gmail: [
         { id: 'r2', type: 'MX', name: 'workspace.dev', content: 'aspmx.l.google.com', priority: 1 },
         { id: 'r3', type: 'TXT', name: 'workspace.dev', content: '"v=spf1 include:_spf.google.com ~all"' },
@@ -284,7 +286,15 @@ function cloudflare(state: FakeState, req: Request, url: URL, path: string, body
     }
     return ok(state.catchAll[r[1]] ?? { id: 'catch_all', name: 'Catch-all', enabled: false, matchers: [{ type: 'all' }], actions: [{ type: 'drop' }] });
   }
-  if ((r = /^\/zones\/([^/]+)\/email\/routing\/rules$/.exec(path))) return page(state.rules[r[1]] ?? [], url);
+  if ((r = /^\/zones\/([^/]+)\/email\/routing\/rules$/.exec(path))) {
+    const list = (state.rules[r[1]] ??= []);
+    if (m === 'POST') {
+      const rule = { id: id(state, 'rule'), ...body } as FakeRule;
+      list.push(rule);
+      return ok(rule);
+    }
+    return page(list, url);
+  }
   if ((r = /^\/zones\/([^/]+)\/email\/routing\/rules\/([^/]+)$/.exec(path)) && m === 'PUT') {
     const list = state.rules[r[1]] ?? [];
     const i = list.findIndex((x) => x.id === r![2]);

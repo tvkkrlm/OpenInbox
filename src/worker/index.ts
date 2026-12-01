@@ -12,6 +12,9 @@ export default {
 
   async email(message, env, ctx) {
     try {
+      if (env.SUPPORT_ONLY_MODE === 'true' && message.to.toLowerCase() !== 'support@tvk-karimangalam.com') {
+        throw new Error('This OpenInbox instance accepts mail only for support@tvk-karimangalam.com.');
+      }
       await ensureMigrated(env.DB);
       await handleEmail(message, env, ctx);
     } catch (e) {

@@ -11,6 +11,7 @@ import { assertAddressFree, mailboxStatements, memberStatement, validateNewAddre
 import { auditStmt } from './audit';
 import type { Role } from '../../shared/constants';
 import type { Cloudflare } from '../cloudflare/client';
+import { TVK_SUPPORT_ADDRESS } from '../cloudflare/email-routing';
 import type { SessionUser } from '../types';
 
 export interface UserRow {
@@ -55,8 +56,12 @@ export interface ClaimInput {
 export async function claimInstance(env: Env, cf: Cloudflare, input: ClaimInput, origin: string, ip: string): Promise<{ userId: number; domainId: number }> {
   assertPassword(input.password);
   const zone = await cf.get<{ id: string; name: string; status: string }>(`/zones/${input.zoneId}`);
+  if (env.SUPPORT_ONLY_MODE === 'true' && (zone.name.toLowerCase() !== 'tvk-karimangalam.com' || input.localPart.trim().toLowerCase() !== 'support')) {
+    throw new HttpError(400, 'support_only', 'This OpenInbox instance can create only support@tvk-karimangalam.com.');
+  }
   const domain = await createDomain(env.DB, zone, input.replaceMx);
-  const address = validateNewAddress(input.localPart, domain.name);
+  const address = env.SUPPORT_ONLY_MODE === 'true' ? TVK_SUPPORT_ADDRESS : validateNewAddress(input.localPart, domain.name);
+  if (env.SUPPORT_ONLY_MODE === 'true' && address !== TVK_SUPPORT_ADDRESS) throw new HttpError(400, 'support_only', 'Only support@tvk-karimangalam.com is allowed.');
   await assertAddressFree(env.DB, address);
   const userId = newId();
   const now = Date.now();
@@ -73,7 +78,7 @@ export async function claimInstance(env: Env, cf: Cloudflare, input: ClaimInput,
         "INSERT INTO users (id, email, name, password_hash, role, created_at, last_login_at) VALUES (?, ?, ?, ?, 'owner', ?, ?)",
       ).bind(userId, address, input.displayName.trim(), await hashPassword(input.password), now, now),
       ...statements,
-      memberStatement(env.DB, mailboxId, userId, true),
+      memberStatement(env.DB, mailboxId, userId, env.SUPPORT_ONLY_MODE !== 'true'),
       env.DB.prepare('UPDATE domains SET catch_all_mailbox_id = NULL WHERE id = ?').bind(domain.id),
       env.DB.prepare(
         "INSERT INTO settings (key, value, updated_at) VALUES ('app.url', ?, ?), ('crypto.key_check', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -138,6 +143,7 @@ export interface CreateUserInput {
 }
 
 export async function createUser(env: Env, actor: SessionUser, input: CreateUserInput, ip: string): Promise<{ id: number; email: string; password: string }> {
+  if (env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'single_owner_only', 'This OpenInbox instance is restricted to its single owner account. Additional users are disabled.');
   if (input.role === 'admin' && actor.role !== 'owner' && actor.role !== 'admin') throw forbidden();
   const password = input.password || generatePassword();
   assertPassword(password);
@@ -183,6 +189,7 @@ export async function updateUser(
   if (u.role === 'owner' && (patch.role || patch.status === 'disabled')) throw forbidden('The owner cannot be demoted or disabled.');
   if (u.id === actor.id && patch.status === 'disabled') throw forbidden('You cannot disable yourself.');
   const email = patch.email?.trim().toLowerCase() ?? u.email;
+  if (env.SUPPORT_ONLY_MODE === 'true' && u.role === 'owner' && email !== 'support@tvk-karimangalam.com') throw new HttpError(400, 'support_only', 'The owner login address must remain support@tvk-karimangalam.com.');
   try {
     await env.DB.batch([
       env.DB.prepare('UPDATE users SET name = ?, role = ?, status = ?, email = ? WHERE id = ?').bind(

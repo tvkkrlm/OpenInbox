@@ -425,6 +425,8 @@ export async function ingest(c: Context, bytes: Uint8Array, o: IngestOptions): P
 
 async function sideEffects(c: Context, o: IngestOptions, mailboxId: number, threadId: number, p: ParsedMessage, actions: FilterActions): Promise<void> {
   const { env } = c;
+  // Defense in depth: this instance is receive-only, even if stored settings or filters are stale.
+  if (env.SUPPORT_ONLY_MODE === 'true') return;
   const mailbox = await first<{ forward_to: string; auto_reply: string | null; address: string; display_name: string }>(
     env.DB,
     'SELECT forward_to, auto_reply, address, display_name FROM mailboxes WHERE id = ?',

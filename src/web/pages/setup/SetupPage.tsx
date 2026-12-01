@@ -24,6 +24,7 @@ type KeyState = 'missing' | 'activating' | 'generated' | 'set';
 
 interface SetupStatus {
   setupComplete: boolean;
+  supportOnly: boolean;
   checks: {
     database: Check;
     encryptionKey: Check & { state: KeyState };
@@ -115,7 +116,8 @@ export function SetupPage() {
         )}
         {stage === 'admin' && status.data && (
           <AdminStage
-            zones={status.data.zones.filter((z) => z.usable !== false)}
+            zones={status.data.zones.filter((z) => z.usable !== false && (!status.data.supportOnly || z.name.toLowerCase() === 'tvk-karimangalam.com'))}
+            supportOnly={status.data.supportOnly}
             keyState={status.data.checks.encryptionKey.state}
             onBack={() => setStage('checks')}
             onClaimed={(c) => {
@@ -697,17 +699,20 @@ function TokenForm({
 
 function AdminStage({
   zones,
+  supportOnly,
   keyState,
   onBack,
   onClaimed,
 }: {
   zones: SetupStatus['zones'];
+  supportOnly: boolean;
   keyState: KeyState;
   onBack: () => void;
   onClaimed: (c: { domainId: number; address: string; domain: string }) => void;
 }) {
-  const [zoneId, setZoneId] = useState(zones.find((z) => z.status === 'active')?.id ?? zones[0]?.id ?? '');
-  const [localPart, setLocalPart] = useState('admin');
+  const [zoneId, setZoneId] = useState((supportOnly ? zones.find((z) => z.name.toLowerCase() === 'tvk-karimangalam.com') : undefined)?.id ?? zones.find((z) => z.status === 'active')?.id ?? zones[0]?.id ?? '');
+  const [localPart, setLocalPart] = useState(supportOnly ? 'support' : 'admin');
+  const selectableZones = supportOnly ? zones.filter((z) => z.name.toLowerCase() === 'tvk-karimangalam.com') : zones;
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -741,13 +746,14 @@ function AdminStage({
     <Card className="p-6">
       <form onSubmit={submit} className="space-y-5">
         <div>
-          <h2 className="text-base font-semibold">Create your admin email</h2>
-          <p className="mt-1 text-[13px] text-muted">This address is your first inbox and your sign-in. You can add more domains, inboxes and people later.</p>
+          <h2 className="text-base font-semibold">{supportOnly ? 'Create the support inbox owner account' : 'Create your admin email'}</h2>
+          <p className="mt-1 text-[13px] text-muted">{supportOnly ? 'This creates the only OpenInbox account and the only address: support@tvk-karimangalam.com.' : 'This address is your first inbox and your sign-in. You can add more domains, inboxes and people later.'}</p>
         </div>
         {error && <Alert tone="danger">{error}</Alert>}
+        {supportOnly && !selectableZones.length && <Alert tone="danger">tvk-karimangalam.com is not available to this Cloudflare token. Check that the domain is active in this account and the token can manage its zone.</Alert>}
         <Field label="Domain" id="zone">
           <Select id="zone" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
-            {zones.map((z) => (
+            {selectableZones.map((z) => (
               <option key={z.id} value={z.id}>
                 {z.name}
                 {z.status !== 'active' ? ` (${z.status})` : ''}
@@ -778,11 +784,11 @@ function AdminStage({
         {inspection.error ? <Alert tone="danger">{errorText(inspection.error)}</Alert> : null}
         <Field label="Your email address" id="local">
           <div className="flex items-center overflow-hidden rounded-lg border border-border bg-surface focus-within:border-primary focus-within:ring-3 focus-within:ring-[var(--ring)]">
-            <input id="local" className="h-9 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" value={localPart} onChange={(e) => setLocalPart(e.target.value.trim())} required />
+            <input id="local" className="h-9 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" value={localPart} onChange={(e) => setLocalPart(e.target.value.trim())} readOnly={supportOnly} required />
             <span className="border-l border-border bg-surface-2 px-3 py-2 text-sm text-muted">@{zone?.name}</span>
           </div>
         </Field>
-        <Field label="Your name" id="name" hint="Shown as the sender name on mail you send.">
+        <Field label="Your name" id="name" hint={supportOnly ? 'Shown as the account name for the support inbox.' : 'Shown as the sender name on mail you send.'}>
           <Input id="name" value={name} onChange={(e) => setName(e.target.value)} required placeholder="Jane Doe" />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -856,12 +862,20 @@ function DomainStage({ claim, onDone }: { claim: { domainId: number; address: st
 
   const shown: DomainSetupStep[] = steps.length
     ? steps
-    : [
-        { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
-        { id: 'catchall', label: 'Route all mail for the domain to OpenInbox', status: 'pending' },
-        { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
-        { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
-      ];
+    : claim.address.toLowerCase() === 'support@tvk-karimangalam.com'
+      ? [
+          { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
+          { id: 'support', label: 'Route only support@tvk-karimangalam.com to OpenInbox', status: 'pending' },
+          { id: 'app', label: 'Connect mail.tvk-karimangalam.com', status: 'pending' },
+          { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
+          { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
+        ]
+      : [
+          { id: 'routing', label: 'Turn on Email Routing', status: 'pending' },
+          { id: 'catchall', label: 'Route all mail for the domain to OpenInbox', status: 'pending' },
+          { id: 'dmarc', label: 'Add a DMARC record', status: 'pending' },
+          { id: 'verify', label: 'Check that mail can arrive', status: 'pending' },
+        ];
   const firstPending = shown.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
 
   return (

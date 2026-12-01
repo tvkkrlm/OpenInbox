@@ -408,6 +408,7 @@ mail.post('/mailboxes/:id/filters', async (c) => {
   const mailboxId = intParam(c, 'id');
   await assertMailbox(c.env.DB, currentUser(c), mailboxId);
   const f = await body(c, filterSchema);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && f.actions.forwardTo) throw new HttpError(403, 'forwarding_disabled', 'Mail filters cannot forward messages from this support-only inbox.');
   const id = newId();
   const max = await first<{ p: number | null }>(c.env.DB, 'SELECT MAX(position) AS p FROM filters WHERE mailbox_id = ?', mailboxId);
   await run(
@@ -436,6 +437,7 @@ mail.put('/filters/:id', async (c) => {
   const id = intParam(c, 'id');
   await filterOwner(c, id);
   const f = await body(c, filterSchema);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && f.actions.forwardTo) throw new HttpError(403, 'forwarding_disabled', 'Mail filters cannot forward messages from this support-only inbox.');
   await run(c.env.DB, 'UPDATE filters SET name = ?, conditions = ?, actions = ?, enabled = ? WHERE id = ?', f.name, JSON.stringify(f.conditions), JSON.stringify(f.actions), f.enabled ? 1 : 0, id);
   return c.json({ ok: true });
 });
@@ -475,6 +477,7 @@ mail.patch('/mailboxes/:id/settings', async (c) => {
   const mailboxId = intParam(c, 'id');
   await assertMailbox(c.env.DB, user, mailboxId, true);
   const input = await body(c, updateMailboxSchema.omit({ kind: true }));
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && (input.forwardTo?.length || input.autoReply?.enabled)) throw new HttpError(403, 'outbound_disabled', 'Forwarding and automatic replies are disabled in this receive-only inbox.');
   if (input.forwardTo?.length) {
     const known = await all<{ address: string }>(
       c.env.DB,
