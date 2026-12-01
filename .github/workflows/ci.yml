@@ -22,9 +22,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      # Validate only the support-only routing contract. The upstream workerd suite
-      # exhausts GitHub runner memory after many test files even when assertions pass.
-      - run: npm test -- test/unit/support-only-routing.test.ts
+      # This focused suite uses fetch fakes only; run it in Node without starting the memory-heavy workerd runtime.
+      - run: npx vitest run --config vitest.support.config.ts
       - run: npm run build
 
   e2e:
