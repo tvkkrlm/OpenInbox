@@ -1,5 +1,5 @@
 // Drafts, sending, scheduling, retries and attachment uploads (uploads need attachments mode).
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { AppBindings } from '../types';
 import { body, intParam } from '../lib/validate';
 import { composeSchema, sendSchema } from '../../shared/schemas';
@@ -14,7 +14,7 @@ import { r2Store } from '../storage';
 export const compose = new Hono<AppBindings>();
 
 // These route-specific guards keep the receive-only policy from affecting inbound mail reads.
-const rejectOutboundInSupportMode = async (c: Parameters<Parameters<typeof compose.use>[1]>[0], next: () => Promise<void>) => {
+const rejectOutboundInSupportMode = async (c: Context<AppBindings>, next: () => Promise<void>) => {
   if (c.env.SUPPORT_ONLY_MODE === 'true') throw new HttpError(403, 'outbound_disabled', 'This inbox is receive-only. Sending mail is disabled.');
   await next();
 };
