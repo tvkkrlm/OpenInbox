@@ -13,6 +13,8 @@ export interface Env {
   MAILJET_API_BASE?: string;
   GITHUB_API_BASE?: string;
   WORKER_NAME?: string;
+  // Set to 'true' only in the TVK support-only deployment. Tests keep the upstream behavior.
+  SUPPORT_ONLY_MODE?: string;
 }
 
 declare global {
