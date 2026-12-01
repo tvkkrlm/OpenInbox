@@ -20,7 +20,7 @@ import {
 } from '../cloudflare/email-routing';
 import { applyActions, listRecords, planRecords, type CfDnsRecord } from '../cloudflare/dns';
 import { isSpf, spfIncludes, spfLookupCount, unquoteTxt } from '../cloudflare/spf';
-import { attachCustomDomain } from '../cloudflare/workers';
+import { attachCustomDomain, listCustomDomains } from '../cloudflare/workers';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
 import { parseJson } from '../lib/json';
 import { newId } from '../lib/ids';
@@ -454,8 +454,15 @@ export async function attachAppDomain(env: Env, settings: AppSettings, domainId:
   const d = await getDomain(env.DB, domainId);
   if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(sub)) throw badRequest('Use letters, digits and dashes for the subdomain.');
   const hostname = `${sub.toLowerCase()}.${d.name}`;
+  const attached = await listCustomDomains(cf, accountId, workerName);
+  const current = attached.find((x) => x.hostname.toLowerCase() === hostname);
+  if (current) {
+    if (current.zone_id !== d.zone_id || current.service !== workerName) throw conflict(`${hostname} is attached to a different Worker or zone.`);
+    await run(env.DB, 'UPDATE domains SET app_hostname = ? WHERE id = ?', hostname, d.id);
+    return hostname;
+  }
   const existing = await cf.paginate<CfDnsRecord>(`/zones/${d.zone_id}/dns_records?name=${encodeURIComponent(hostname)}`, 50, 1);
-  if (existing.length) throw conflict(`${hostname} already has DNS records. Pick another subdomain or remove them first.`);
+  if (existing.length) throw conflict(`${hostname} already has DNS records. Review them before connecting the OpenInbox app.`);
   await attachCustomDomain(cf, accountId, d.zone_id, hostname, workerName);
   await run(env.DB, 'UPDATE domains SET app_hostname = ? WHERE id = ?', hostname, d.id);
   return hostname;
