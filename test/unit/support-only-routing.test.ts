@@ -33,6 +33,21 @@ describe('TVK support-only Email Routing', () => {
     await verifySupportOnlyRouting(cf, 'zone_example', 'openinbox');
   });
 
+  it('rejects a support-address literal matcher on a field other than recipient', async () => {
+    const fake = useFakeApis();
+    fake.state.rules.zone_example = [{
+      id: 'wrong-field',
+      name: 'Wrong matcher field',
+      enabled: true,
+      matchers: [{ type: 'literal', field: 'from', value: TVK_SUPPORT_ADDRESS }],
+      actions: [{ type: 'worker', value: ['openinbox'] }],
+    }];
+    const cf = new Cloudflare('test-cf-token');
+
+    await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active Email Routing rules/);
+    expect(fake.state.rules.zone_example).toHaveLength(1);
+  });
+
   it('refuses active wildcard rules that could receive other addresses', async () => {
     const fake = useFakeApis();
     fake.state.rules.zone_example = [{
