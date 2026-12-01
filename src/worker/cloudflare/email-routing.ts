@@ -108,7 +108,7 @@ export async function ensureSupportOnlyRouting(cf: Cloudflare, zoneId: string, w
 
   const rules = await listRules(cf, zoneId);
   const activeRules = rules.filter((r) => r.enabled);
-  const matches = activeRules.filter((r) => r.matchers.length === 1 && r.matchers[0].type === 'literal' && r.matchers[0].value?.toLowerCase() === TVK_SUPPORT_ADDRESS);
+  const matches = activeRules.filter((r) => r.matchers.length === 1 && r.matchers[0].type === 'literal' && r.matchers[0].field === 'to' && r.matchers[0].value?.toLowerCase() === TVK_SUPPORT_ADDRESS);
   const unexpected = activeRules.filter((r) => !matches.includes(r));
   if (unexpected.length) {
     const details = unexpected.map((r) => r.matchers.map((m) => m.value ?? m.type).join(', ') || '(unknown)').join('; ');
@@ -139,7 +139,7 @@ export async function verifySupportOnlyRouting(cf: Cloudflare, zoneId: string, w
   const activeRules = rules.filter((r) => r.enabled);
   if (activeRules.length !== 1) throw new Error(`Expected exactly one active Email Routing rule; found ${activeRules.length}.`);
   const rule = activeRules[0];
-  const address = rule.matchers.length === 1 && rule.matchers[0].type === 'literal' ? rule.matchers[0].value?.toLowerCase() : undefined;
+  const address = rule.matchers.length === 1 && rule.matchers[0].type === 'literal' && rule.matchers[0].field === 'to' ? rule.matchers[0].value?.toLowerCase() : undefined;
   if (address !== TVK_SUPPORT_ADDRESS || rule.actions.length !== 1 || rule.actions[0].type !== 'worker' || !rule.actions[0].value?.includes(worker)) {
     throw new Error('The only active address rule must route support@tvk-karimangalam.com to this OpenInbox Worker.');
   }
