@@ -153,7 +153,12 @@ export async function setupStatus(env: Env, host: string, refresh = false): Prom
   // domains isn't reported as missing them.
   const candidates = zones.some((z) => z.usable !== false) ? zones.filter((z) => z.usable !== false) : zones;
   const probeZone = candidates.find((z) => z.status === 'active') ?? candidates[0];
-  const permissions = identity ? await checkPermissions(cf, identity.accountId, probeZone?.id ?? null) : [];
+  const checkedPermissions = identity ? await checkPermissions(cf, identity.accountId, probeZone?.id ?? null) : [];
+  const permissions = env.SUPPORT_ONLY_MODE === 'true'
+    ? checkedPermissions
+        .filter((p) => !p.optional || p.key === 'workers_routes')
+        .map((p) => p.key === 'workers_routes' ? { ...p, optional: false } : p)
+    : checkedPermissions;
   return { setupComplete: !!settings.setupCompletedAt, supportOnly: env.SUPPORT_ONLY_MODE === 'true', checks, permissions, zones };
 }
 
