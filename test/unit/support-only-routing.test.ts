@@ -59,7 +59,7 @@ describe('TVK support-only Email Routing', () => {
     }];
     const cf = new Cloudflare('test-cf-token');
 
-    await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active email addresses/);
+    await expect(ensureSupportOnlyRouting(cf, 'zone_example', 'openinbox')).rejects.toThrow(/Other active Email Routing rules/);
     expect(fake.state.rules.zone_example).toHaveLength(1);
   });
 });
