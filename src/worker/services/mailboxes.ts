@@ -132,7 +132,7 @@ export async function createMailbox(
   db: D1Database,
   input: { localPart: string; domainId: number; displayName: string; kind: 'personal' | 'shared'; members: { userId: number; canSend: boolean }[] },
 ): Promise<number> {
-  throw new Error('This OpenInbox instance allows only its original support@tvk-karimangalam.com mailbox.');
+  throw badRequest('This OpenInbox instance allows only its original support@tvk-karimangalam.com mailbox.');
   const domain = await first<{ id: number; name: string }>(db, 'SELECT id, name FROM domains WHERE id = ?', input.domainId);
   if (!domain) throw notFound('Domain not found.');
   const address = validateNewAddress(input.localPart, domain.name);
@@ -144,7 +144,7 @@ export async function createMailbox(
 }
 
 export async function addAlias(db: D1Database, mailboxId: number, localPart: string, domainId: number): Promise<string> {
-  throw new Error('Aliases are disabled. Only support@tvk-karimangalam.com is allowed.');
+  throw badRequest('Aliases are disabled. Only support@tvk-karimangalam.com is allowed.');
   await getMailbox(db, mailboxId);
   const domain = await first<{ id: number; name: string }>(db, 'SELECT id, name FROM domains WHERE id = ?', domainId);
   if (!domain) throw notFound('Domain not found.');
@@ -185,6 +185,7 @@ export async function updateMailbox(
   patch: { displayName?: string; kind?: 'personal' | 'shared'; signature?: string; autoReply?: AutoReply | null; forwardTo?: string[] },
 ): Promise<void> {
   const m = await getMailbox(db, id);
+  if (patch.forwardTo?.length) throw badRequest('Forwarding is disabled. This inbox is for support@tvk-karimangalam.com only.');
   await run(
     db,
     'UPDATE mailboxes SET display_name = ?, kind = ?, signature = ?, auto_reply = ?, forward_to = ? WHERE id = ?',
@@ -208,7 +209,7 @@ export function mailboxSettings(m: MailboxRow) {
 // Deletes the mailbox and all its mail. Returns raw blob keys to remove from storage.
 export async function deleteMailbox(db: D1Database, id: number): Promise<{ d1: string[]; r2: string[] }> {
   const protectedMailbox = await getMailbox(db, id);
-  if (protectedMailbox.address.toLowerCase() === 'support@tvk-karimangalam.com') throw new Error('The primary support mailbox is protected and cannot be deleted.');
+  if (protectedMailbox.address.toLowerCase() === 'support@tvk-karimangalam.com') throw badRequest('The primary support mailbox is protected and cannot be deleted.');
   const raws = await all<{ raw_key: string; raw_store: string }>(db, 'SELECT raw_key, raw_store FROM messages WHERE mailbox_id = ? AND raw_key IS NOT NULL', id);
   // Delete in steps so a mailbox with many messages doesn't hit statement limits.
   await run(db, 'UPDATE domains SET catch_all_mailbox_id = NULL WHERE catch_all_mailbox_id = ?', id);
