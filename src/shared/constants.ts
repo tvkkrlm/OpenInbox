@@ -133,7 +133,7 @@ export const TOKEN_PERMISSIONS = [
 export const ACCOUNT_TOKENS_URL = 'https://dash.cloudflare.com/?to=/:account/api-tokens';
 
 export function tokenTemplateUrl(): string {
-  const keys = TOKEN_PERMISSIONS.map(({ id, type }) => ({ key: id, type }));
+  const keys = TOKEN_PERMISSIONS.filter(({ key }) => ['zone', 'dns', 'zone_settings', 'email_routing_rules', 'workers_routes', 'workers_scripts'].includes(key)).map(({ id, type }) => ({ key: id, type }));
   const params = new URLSearchParams({ permissionGroupKeys: JSON.stringify(keys), name: 'OpenInbox' });
   return `${ACCOUNT_TOKENS_URL}&${params}`;
 }
