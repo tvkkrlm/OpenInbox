@@ -258,6 +258,7 @@ export async function runDomainStep(env: Env, settings: AppSettings, domainId: n
   const supportOnly = env.SUPPORT_ONLY_MODE === 'true';
   const step = stepId ?? steps.find((s) => state.steps[s.id]?.status !== 'done' && state.steps[s.id]?.status !== 'skipped')?.id;
   if (!step) return { domain: d, ...domainStatePayload(d, supportOnly) };
+  if (!steps.some((s) => s.id === step)) throw badRequest('That setup step is not enabled for this OpenInbox mode.');
   try {
     let message: string;
     if (step === 'routing') message = await stepRouting(cf, d, state);
