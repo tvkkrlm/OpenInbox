@@ -11,6 +11,7 @@ import { assertAddressFree, mailboxStatements, memberStatement, validateNewAddre
 import { auditStmt } from './audit';
 import type { Role } from '../../shared/constants';
 import type { Cloudflare } from '../cloudflare/client';
+import { TVK_SUPPORT_ADDRESS } from '../cloudflare/email-routing';
 import type { SessionUser } from '../types';
 
 export interface UserRow {
@@ -55,8 +56,12 @@ export interface ClaimInput {
 export async function claimInstance(env: Env, cf: Cloudflare, input: ClaimInput, origin: string, ip: string): Promise<{ userId: number; domainId: number }> {
   assertPassword(input.password);
   const zone = await cf.get<{ id: string; name: string; status: string }>(`/zones/${input.zoneId}`);
+  if (zone.name.toLowerCase() !== 'tvk-karimangalam.com' || input.localPart.trim().toLowerCase() !== 'support') {
+    throw new HttpError(400, 'support_only', 'This OpenInbox instance can create only support@tvk-karimangalam.com.');
+  }
   const domain = await createDomain(env.DB, zone, input.replaceMx);
-  const address = validateNewAddress(input.localPart, domain.name);
+  const address = validateNewAddress('support', domain.name);
+  if (address !== TVK_SUPPORT_ADDRESS) throw new HttpError(400, 'support_only', 'Only support@tvk-karimangalam.com is allowed.');
   await assertAddressFree(env.DB, address);
   const userId = newId();
   const now = Date.now();
@@ -138,6 +143,7 @@ export interface CreateUserInput {
 }
 
 export async function createUser(env: Env, actor: SessionUser, input: CreateUserInput, ip: string): Promise<{ id: number; email: string; password: string }> {
+  throw new HttpError(403, 'single_owner_only', 'This OpenInbox instance is restricted to its single owner account. Additional users are disabled.');
   if (input.role === 'admin' && actor.role !== 'owner' && actor.role !== 'admin') throw forbidden();
   const password = input.password || generatePassword();
   assertPassword(password);
