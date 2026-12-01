@@ -28,6 +28,7 @@ export type KeyState = 'missing' | 'activating' | 'generated' | 'set';
 
 export interface SetupStatus {
   setupComplete: boolean;
+  supportOnly: boolean;
   checks: {
     database: CheckResult;
     encryptionKey: CheckResult & { state: KeyState };
@@ -67,6 +68,7 @@ export async function setupStatus(env: Env, host: string, refresh = false): Prom
 
   const empty: SetupStatus = {
     setupComplete: !!settings?.setupCompletedAt,
+    supportOnly: env.SUPPORT_ONLY_MODE === 'true',
     checks: {
       ...checks,
       cloudflare: {
@@ -152,7 +154,7 @@ export async function setupStatus(env: Env, host: string, refresh = false): Prom
   const candidates = zones.some((z) => z.usable !== false) ? zones.filter((z) => z.usable !== false) : zones;
   const probeZone = candidates.find((z) => z.status === 'active') ?? candidates[0];
   const permissions = identity ? await checkPermissions(cf, identity.accountId, probeZone?.id ?? null) : [];
-  return { setupComplete: !!settings.setupCompletedAt, checks, permissions, zones };
+  return { setupComplete: !!settings.setupCompletedAt, supportOnly: env.SUPPORT_ONLY_MODE === 'true', checks, permissions, zones };
 }
 
 export async function keyState(env: Env, settings: AppSettings): Promise<KeyState> {
