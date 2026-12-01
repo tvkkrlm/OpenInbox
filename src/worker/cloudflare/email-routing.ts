@@ -118,7 +118,7 @@ export async function ensureSupportOnlyRouting(cf: Cloudflare, zoneId: string, w
   if (matches.length > 1) throw new Error('More than one active rule exists for the support address. Resolve the duplicate rules first.');
   const existing = matches[0];
   if (existing) {
-    if (!existing.actions.some((a) => a.type === 'worker' && a.value?.includes(worker))) {
+    if (existing.actions.length !== 1 || existing.actions[0].type !== 'worker' || !existing.actions[0].value?.includes(worker)) {
       throw new Error('The support address is already routed somewhere other than this OpenInbox Worker. Review the existing rule before continuing.');
     }
     return existing;
@@ -141,7 +141,7 @@ export async function verifySupportOnlyRouting(cf: Cloudflare, zoneId: string, w
   if (activeLiteral.length !== 1) throw new Error(`Expected exactly one active address rule; found ${activeLiteral.length}.`);
   const rule = activeLiteral[0];
   const address = rule.matchers.find((m) => m.type === 'literal')?.value?.toLowerCase();
-  if (address !== TVK_SUPPORT_ADDRESS || !rule.actions.some((a) => a.type === 'worker' && a.value?.includes(worker))) {
+  if (address !== TVK_SUPPORT_ADDRESS || rule.actions.length !== 1 || rule.actions[0].type !== 'worker' || !rule.actions[0].value?.includes(worker)) {
     throw new Error('The only active address rule must route support@tvk-karimangalam.com to this OpenInbox Worker.');
   }
 }
