@@ -268,7 +268,8 @@ admin.post('/domains/:id/repair', async (c) => {
   const id = intParam(c, 'id');
   await resetDomainSteps(c.env.DB, id);
   let r = await runDomainStep(c.env, settings, id);
-  for (let i = 0; i < 4 && !r.done && !r.steps.some((s) => s.status === 'error'); i++) r = await runDomainStep(c.env, settings, id);
+  const maxSteps = c.env.SUPPORT_ONLY_MODE === 'true' ? 5 : 4;
+  for (let i = 0; i < maxSteps && !r.done && !r.steps.some((s) => s.status === 'error'); i++) r = await runDomainStep(c.env, settings, id);
   const providers = await all<{ provider_id: number }>(c.env.DB, 'SELECT provider_id FROM provider_domains WHERE domain_id = ?', id);
   for (const p of providers) await setupSendingDomain(c.env, settings, p.provider_id, id).catch(() => undefined);
   const health = await checkDomainHealth(c.env, settings, id).catch(() => null);
