@@ -750,6 +750,7 @@ function AdminStage({
           <p className="mt-1 text-[13px] text-muted">{supportOnly ? 'This creates the only OpenInbox account and the only address: support@tvk-karimangalam.com.' : 'This address is your first inbox and your sign-in. You can add more domains, inboxes and people later.'}</p>
         </div>
         {error && <Alert tone="danger">{error}</Alert>}
+        {supportOnly && !selectableZones.length && <Alert tone="danger">tvk-karimangalam.com is not available to this Cloudflare token. Check that the domain is active in this account and the token can manage its zone.</Alert>}
         <Field label="Domain" id="zone">
           <Select id="zone" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
             {selectableZones.map((z) => (
