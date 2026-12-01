@@ -152,7 +152,9 @@ admin.get('/mailboxes/:id', async (c) => {
 
 admin.patch('/mailboxes/:id', async (c) => {
   const id = intParam(c, 'id');
-  await updateMailbox(c.env.DB, id, await body(c, updateMailboxSchema));
+  const input = await body(c, updateMailboxSchema);
+  if (c.env.SUPPORT_ONLY_MODE === 'true' && (input.forwardTo?.length || input.autoReply?.enabled)) throw new HttpError(403, 'outbound_disabled', 'Forwarding and automatic replies are disabled. This inbox is receive-only.');
+  await updateMailbox(c.env.DB, id, input);
   return c.json({ ok: true });
 });
 
