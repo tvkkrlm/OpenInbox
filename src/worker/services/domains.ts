@@ -404,7 +404,9 @@ export async function checkDomainHealth(env: Env, settings: AppSettings, domainI
       detail: p.status === 'verified' ? 'Domain verified.' : p.last_error || 'Waiting for verification.',
     });
   }
-  if (!providers.length) {
+  if (env.SUPPORT_ONLY_MODE === 'true') {
+    items.push({ key: 'provider', label: 'Sending', status: 'ok', detail: 'Outbound sending is intentionally disabled for this support-only inbox.' });
+  } else if (!providers.length) {
     // Cloudflare and SMTP have no domain API: once connected they can send for any domain, so there
     // is nothing to verify and no row in provider_domains.
     const noApi = (await all<{ name: string; type: string }>(env.DB, 'SELECT name, type FROM providers')).filter((p) => !PROVIDER_INFO[p.type as ProviderType].hasDomainApi);
