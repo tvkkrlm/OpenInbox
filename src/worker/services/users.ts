@@ -78,7 +78,7 @@ export async function claimInstance(env: Env, cf: Cloudflare, input: ClaimInput,
         "INSERT INTO users (id, email, name, password_hash, role, created_at, last_login_at) VALUES (?, ?, ?, ?, 'owner', ?, ?)",
       ).bind(userId, address, input.displayName.trim(), await hashPassword(input.password), now, now),
       ...statements,
-      memberStatement(env.DB, mailboxId, userId, true),
+      memberStatement(env.DB, mailboxId, userId, false),
       env.DB.prepare('UPDATE domains SET catch_all_mailbox_id = NULL WHERE id = ?').bind(domain.id),
       env.DB.prepare(
         "INSERT INTO settings (key, value, updated_at) VALUES ('app.url', ?, ?), ('crypto.key_check', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
